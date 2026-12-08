@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.class
+.venv/
+venv/
+env/
+*.egg-info/
+.DS_Store
+Thumbs.db
+2f74105f-b4d3-4a72-a368-b50c856aaa07.webp

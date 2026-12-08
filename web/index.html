@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+ <link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1">
+<link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=1">
+<link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png?v=1">
+<link rel="shortcut icon" href="/icon-192.png?v=1">
+<meta name="theme-color" content="#071324">
+<meta name="theme-color" content="#0A192F" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Flow</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <span class="topbar-title">PDF Flow</span>
+    <span class="topbar-badge">Gratuito · v0.2</span>
+  </header>
+
+  <main class="container">
+    <section id="view-flow" class="card">
+      <h1>PDF Flow</h1>
+      <p class="subtitle">Escolha um PDF para abrir na hora, editar na barra de ferramentas e salvar.</p>
+
+      <label class="field-label" for="pdfInput">Escolher arquivo PDF</label>
+      <div class="input-group">
+        <input id="pdfInput" type="file" accept="application/pdf,.pdf" multiple />
+        <button id="addPdfBtn" class="btn-primary" type="button">Adicionar</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Arquivos na Fila</h2>
+      <ul id="pdfQueue" class="item-list"></ul>
+    </section>
+
+    <section id="editorWorkspace" class="card">
+      <div class="editor-header">
+        <div>
+          <h2>Editor &amp; Visualização</h2>
+          <p id="activeDocInfo" class="panel-info">Nenhum PDF carregado no editor.</p>
+        </div>
+        <div class="editor-toolbar" role="toolbar" aria-label="Ferramentas do editor">
+          <button id="toolViewBtn" class="tool-btn active" data-tool="view" type="button">Visualizar</button>
+          <button id="toolEditBtn" class="tool-btn" data-tool="edit" type="button">Editar</button>
+          <button id="toolSaveBtn" class="tool-btn" data-tool="save" type="button">Salvar</button>
+        </div>
+      </div>
+
+      <div id="editBar" class="editor-subbar hidden">
+        <div class="edit-controls-grid">
+          <div>
+            <label class="field-label compact-label" for="editAction">Operação</label>
+            <select id="editAction" class="select-input">
+              <option value="rotate">Girar 90° horário</option>
+              <option value="extract_pages">Extrair páginas</option>
+              <option value="remove_pages">Remover páginas</option>
+              <option value="merge">Juntar fila</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label compact-label" for="editParam">Intervalo / Ângulo</label>
+            <input id="editParam" class="text-input" type="text" placeholder="Ex.: 90, 180 ou 270" />
+            <p id="editParamHint" class="field-hint">Padrão: 90° horário em todas as páginas.</p>
+          </div>
+        </div>
+        <button id="applyEditBtn" class="btn-primary btn-sm-full" type="button">Aplicar edição</button>
+      </div>
+
+      <div id="saveBar" class="editor-subbar hidden">
+        <label class="field-label compact-label" for="saveName">Nome do arquivo de saída</label>
+        <div class="save-row">
+          <input id="saveName" class="text-input" type="text" value="pdf_flow_editado.pdf" />
+          <button id="confirmSaveBtn" class="btn-primary" type="button" disabled>Salvar</button>
+        </div>
+      </div>
+
+      <pre id="outputBox" class="output-box">Selecione um PDF para abrir a leitura automaticamente.</pre>
+
+      <div id="pdfViewerBox" class="viewer-box hidden">
+        <div class="viewer-controls">
+          <button id="prevPageBtn" class="btn-secondary viewer-btn" type="button">Anterior</button>
+          <span id="pageIndicator" class="page-indicator">Página 1 de 1</span>
+          <button id="nextPageBtn" class="btn-secondary viewer-btn" type="button">Próxima</button>
+        </div>
+        <canvas id="pdfCanvas" class="pdf-canvas"></canvas>
+      </div>
+    </section>
+
+    <section id="view-history" class="card hidden">
+      <h2>Histórico</h2>
+      <p class="subtitle">Ações realizadas nesta sessão.</p>
+      <button id="clearHistoryBtn" class="btn-secondary" type="button">Limpar histórico</button>
+      <ul id="historyList" class="item-list"></ul>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-target="flow" type="button">Fluxo</button>
+    <button class="nav-btn" data-target="history" type="button">Histórico</button>
+  </nav>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
