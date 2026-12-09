@@ -74,6 +74,25 @@ def parse_rotation_angle(param: str) -> int:
     return angle % 360
 
 
+@app.get("/.well-known/assetlinks.json")
+async def well_known_assetlinks():
+    return JSONResponse(
+        content=[
+            {
+                "relation": ["delegate_permission/common.handle_all_urls"],
+                "target": {
+                    "namespace": "android_app",
+                    "package_name": "com.onrender.pdf_flow_fw7l.twa",
+                    "sha256_cert_fingerprints": [
+                        "B6:6B:50:63:DC:00:0F:44:95:32:BF:E6:B7:5D:A3:61:61:CC:46:E8:7F:B2:FC:07:A2:E7:93:72:05:1A:54:49"
+                    ],
+                },
+            }
+        ],
+        media_type="application/json",
+    )
+
+
 @app.get("/")
 async def serve_home():
     if INDEX_FILE.exists():
