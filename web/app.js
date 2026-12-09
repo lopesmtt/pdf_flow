@@ -1,7 +1,6 @@
-const API_BASE_URL = "http://127.0.0.1:8001";
+const API_BASE_URL = window.location.origin;
 
 const pdfInputEl = document.getElementById("pdfInput");
-const addPdfBtn = document.getElementById("addPdfBtn");
 const queueEl = document.getElementById("pdfQueue");
 const activeDocInfoEl = document.getElementById("activeDocInfo");
 
@@ -38,12 +37,12 @@ const editActionMeta = {
   extract_pages: {
     label: "Extrair páginas",
     placeholder: "Ex.: 1, 3-4",
-    hint: "Informe números ou intervalos de páginas a manter (vazio = todas)."
+    hint: "Números ou intervalos a manter (vazio = todas)."
   },
   remove_pages: {
     label: "Remover páginas",
     placeholder: "Ex.: 2 ou 1, 4",
-    hint: "Informe números ou intervalos de páginas a remover."
+    hint: "Números ou intervalos a remover."
   },
   merge: {
     label: "Juntar fila",
@@ -112,7 +111,9 @@ async function renderPdfPage(pageNum) {
   if (!activePdfDoc) return;
 
   const page = await activePdfDoc.getPage(pageNum);
-  const containerWidth = pdfCanvasEl.parentElement ? pdfCanvasEl.parentElement.clientWidth - 2 : 360;
+  const containerWidth = pdfCanvasEl.parentElement
+    ? pdfCanvasEl.parentElement.clientWidth - 2
+    : 360;
   const baseViewport = page.getViewport({ scale: 1, rotation: currentRotation });
   const fitScale = Math.min(2, Math.max(0.6, containerWidth / baseViewport.width));
   const viewport = page.getViewport({ scale: fitScale, rotation: currentRotation });
@@ -130,7 +131,7 @@ async function renderPdfPage(pageNum) {
 
 async function loadPdfBuffer(buffer, labelText, historyEntry) {
   if (!window.pdfjsLib) {
-    outputBoxEl.textContent = "Biblioteca PDF.js não carregada. Verifique a conexão.";
+    outputBoxEl.textContent = "PDF.js não carregou. Verifique a conexão.";
     return;
   }
 
@@ -155,32 +156,29 @@ async function openPdfAutomatically(file) {
   hasEdits = false;
   syncSaveState();
 
-  const info = `Arquivo ativo: ${file.name} (${formatSizeKb(file.size)})`;
+  const info = `${file.name} (${formatSizeKb(file.size)})`;
   activeDocInfoEl.textContent = info;
-  outputBoxEl.textContent = `Abrindo "${file.name}" automaticamente...`;
+  outputBoxEl.textContent = `Abrindo ${file.name}...`;
 
   try {
     const buffer = await file.arrayBuffer();
-    await loadPdfBuffer(buffer, info, `Leitura automática — ${file.name}`);
-
-    outputBoxEl.textContent = [
-      `Leitura automática: ${file.name}`,
-      `Páginas: ${activePdfDoc.numPages}`,
-      "Salvar bloqueado até você aplicar uma edição."
-    ].join("\n");
+    await loadPdfBuffer(buffer, info, `Leitura — ${file.name}`);
+    outputBoxEl.textContent = `${file.name} · ${activePdfDoc.numPages} pág.`;
   } catch (err) {
     pdfViewerBoxEl.classList.add("hidden");
-    outputBoxEl.textContent = `Erro ao ler "${file.name}": ${err.message || err}`;
+    outputBoxEl.textContent = `Erro ao abrir: ${err.message || err}`;
   }
 }
 
 function renderQueue() {
   queueEl.innerHTML = "";
 
+  const queueCard = queueEl.closest(".card");
+  if (queueCard) {
+    queueCard.classList.toggle("hidden", queuedFiles.length === 0);
+  }
+
   if (!queuedFiles.length) {
-    const emptyLi = document.createElement("li");
-    emptyLi.textContent = "Nenhum PDF na fila.";
-    queueEl.appendChild(emptyLi);
     hasEdits = false;
     syncSaveState();
     syncEditActionUX();
@@ -211,7 +209,7 @@ function renderQueue() {
           syncSaveState();
           activeDocInfoEl.textContent = "Nenhum PDF carregado no editor.";
           pdfViewerBoxEl.classList.add("hidden");
-          outputBoxEl.textContent = "Selecione um PDF para abrir a leitura automaticamente.";
+          outputBoxEl.textContent = "Escolha um PDF para abrir na hora.";
         }
       }
     });
@@ -231,12 +229,18 @@ function isPdfFile(file) {
   );
 }
 
-
 async function handleFilesSelected(files) {
   if (!files || !files.length) return;
 
-  const targetFile = files[0];
-  files.forEach((file) => queuedFiles.push(file));
+  const validFiles = files.filter(isPdfFile);
+  if (!validFiles.length) {
+    outputBoxEl.textContent = "Selecione um arquivo PDF válido.";
+    pdfInputEl.value = "";
+    return;
+  }
+
+  const targetFile = validFiles[0];
+  validFiles.forEach((file) => queuedFiles.push(file));
   renderQueue();
   pdfInputEl.value = "";
 
@@ -248,15 +252,6 @@ pdfInputEl.addEventListener("change", async () => {
   await handleFilesSelected(files);
 });
 
-addPdfBtn.addEventListener("click", async () => {
-  const files = Array.from(pdfInputEl.files || []);
-  if (files.length) {
-    await handleFilesSelected(files);
-  } else {
-    pdfInputEl.click();
-  }
-});
-
 editActionEl.addEventListener("change", syncEditActionUX);
 
 toolBtns.forEach((btn) => {
@@ -265,7 +260,7 @@ toolBtns.forEach((btn) => {
 
 applyEditBtn.addEventListener("click", async () => {
   if (!queuedFiles.length) {
-    outputBoxEl.textContent = "Adicione um PDF primeiro para editar.";
+    outputBoxEl.textContent = "Escolha um PDF primeiro.";
     return;
   }
 
@@ -286,18 +281,13 @@ applyEditBtn.addEventListener("click", async () => {
     await renderPdfPage(currentPageNum);
   }
 
-  outputBoxEl.textContent = [
-    `Edição pronta: ${meta.label}`,
-    `Parâmetro: ${param || "Padrão"}`,
-    "Salvar liberado. Abra a aba Salvar para gerar e baixar."
-  ].join("\n");
-
+  outputBoxEl.textContent = `${meta.label} pronto. Vá em Salvar.`;
   logHistory(`Editar (${meta.label}) — ${queuedFiles[0].name}`);
 });
 
 confirmSaveBtn.addEventListener("click", async () => {
   if (!hasEdits || !queuedFiles.length || isSaving) {
-    outputBoxEl.textContent = "Aplique uma edição antes de salvar o arquivo.";
+    outputBoxEl.textContent = "Aplique uma edição antes de salvar.";
     return;
   }
 
@@ -312,7 +302,7 @@ confirmSaveBtn.addEventListener("click", async () => {
 
   isSaving = true;
   syncSaveState();
-  outputBoxEl.textContent = `Gerando "${outName}" no servidor...`;
+  outputBoxEl.textContent = `Gerando ${outName}...`;
 
   try {
     const res = await fetch(`${API_BASE_URL}/api/process`, {
@@ -338,17 +328,13 @@ confirmSaveBtn.addEventListener("click", async () => {
     URL.revokeObjectURL(downloadUrl);
 
     currentRotation = 0;
-    await loadPdfBuffer(savedBuffer, `Arquivo salvo: ${outName} (${formatSizeKb(blob.size)})`, `Salvar (${outName})`);
+    await loadPdfBuffer(savedBuffer, `${outName} (${formatSizeKb(blob.size)})`, `Salvar (${outName})`);
 
     hasEdits = false;
     isSaving = false;
     syncSaveState();
 
-    outputBoxEl.textContent = [
-      `Salvo e baixado: ${outName}`,
-      `Total de páginas final: ${activePdfDoc ? activePdfDoc.numPages : "-"}`,
-      "Prévia atualizada com o resultado final."
-    ].join("\n");
+    outputBoxEl.textContent = `Baixado: ${outName} (${activePdfDoc ? activePdfDoc.numPages : "-"} pág.)`;
   } catch (err) {
     isSaving = false;
     syncSaveState();
@@ -386,12 +372,13 @@ navBtns.forEach((btn) => {
     viewHistoryEl.classList.toggle("hidden", target !== "history");
   });
 });
+
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   });
 }
+
 renderQueue();
 syncSaveState();
 syncEditActionUX();
-
