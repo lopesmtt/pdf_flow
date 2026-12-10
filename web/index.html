@@ -14,18 +14,19 @@
 <body>
   <header class="topbar">
     <span class="topbar-title">PDF Flow</span>
-    <span class="topbar-badge">Gratuito · v0.3</span>
+    <span class="topbar-badge">Gratuito · v0.4</span>
   </header>
 
   <main class="container">
     <section id="view-flow" class="card">
       <h1>PDF Flow</h1>
-      <p class="subtitle">Adicione um ou mais PDFs, selecione o arquivo na fila e toque em Abrir.</p>
+      <p class="subtitle">Adicione um ou mais arquivos PDF e toque em Abrir para visualizar e editar em tela cheia.</p>
 
-      <label class="field-label" for="pdfInput">Escolher arquivo(s) PDF</label>
+      <label class="field-label" for="pdfInput">Adicionar arquivo(s) PDF</label>
       <div class="input-group">
         <input id="pdfInput" type="file" accept="application/pdf,.pdf" multiple />
       </div>
+      <p id="statusFeedback" class="status-feedback hidden"></p>
     </section>
 
     <section id="queueCard" class="card hidden">
@@ -33,56 +34,7 @@
         <h2>Arquivos na Fila</h2>
         <span id="queueCountBadge" class="count-badge">0 arquivos</span>
       </div>
-      <p class="field-hint queue-hint">Toque em um item para selecioná-lo ou clique em <strong>Abrir</strong> para leitura em tela cheia.</p>
       <ul id="pdfQueue" class="item-list"></ul>
-    </section>
-
-    <section id="editorWorkspace" class="card">
-      <div class="editor-header">
-        <div class="editor-title-row">
-          <div>
-            <h2>Ações no Arquivo Selecionado</h2>
-            <p id="activeDocInfo" class="panel-info">Nenhum PDF selecionado.</p>
-          </div>
-          <button id="openSelectedBtn" class="btn-primary btn-open-main" type="button" disabled>Abrir</button>
-        </div>
-
-        <div class="editor-toolbar" role="toolbar" aria-label="Ferramentas do editor">
-          <button id="toolViewBtn" class="tool-btn active" data-tool="view" type="button">Resumo</button>
-          <button id="toolEditBtn" class="tool-btn" data-tool="edit" type="button">Editar</button>
-          <button id="toolSaveBtn" class="tool-btn" data-tool="save" type="button">Salvar</button>
-        </div>
-      </div>
-
-      <div id="editBar" class="editor-subbar hidden">
-        <div class="edit-controls-grid">
-          <div>
-            <label class="field-label compact-label" for="editAction">Operação</label>
-            <select id="editAction" class="select-input">
-              <option value="rotate">Girar 90° horário</option>
-              <option value="extract_pages">Extrair páginas</option>
-              <option value="remove_pages">Remover páginas</option>
-              <option value="merge">Juntar toda a fila</option>
-            </select>
-          </div>
-          <div>
-            <label class="field-label compact-label" for="editParam">Intervalo / Ângulo</label>
-            <input id="editParam" class="text-input" type="text" placeholder="Ex.: 90, 180 ou 270" />
-            <p id="editParamHint" class="field-hint">Padrão: 90° horário em todas as páginas.</p>
-          </div>
-        </div>
-        <button id="applyEditBtn" class="btn-primary btn-sm-full" type="button">Aplicar edição</button>
-      </div>
-
-      <div id="saveBar" class="editor-subbar hidden">
-        <label class="field-label compact-label" for="saveName">Nome do arquivo de saída</label>
-        <div class="save-row">
-          <input id="saveName" class="text-input" type="text" value="pdf_flow_editado.pdf" />
-          <button id="confirmSaveBtn" class="btn-primary" type="button" disabled>Salvar</button>
-        </div>
-      </div>
-
-      <pre id="outputBox" class="output-box">Adicione um PDF acima e clique em "Abrir" para visualizar em tela cheia.</pre>
     </section>
 
     <section id="view-history" class="card hidden">
@@ -98,7 +50,7 @@
     <button class="nav-btn" data-target="history" type="button">Histórico</button>
   </nav>
 
-  <!-- Leitor em Tela Inteira (Opção 2 + Modo Imersivo ao tocar) -->
+  <!-- Leitor em Tela Inteira (Estilo Utilitário + Modo Imersivo ao tocar) -->
   <section id="fullscreenReader" class="fs-reader hidden" aria-label="Visualizador em tela cheia">
     <header class="fs-topbar">
       <button id="fsBackBtn" class="fs-icon-btn" type="button" aria-label="Voltar">
@@ -120,21 +72,18 @@
       </div>
     </header>
 
-    <!-- Área central: toque único alterna Modo Imersivo -->
     <div id="fsCanvasStage" class="fs-stage" title="Toque na tela para alternar modo imersivo">
       <div class="fs-canvas-wrapper">
         <canvas id="fsPdfCanvas" class="fs-canvas"></canvas>
       </div>
     </div>
 
-    <!-- Paginação rápida flutuante logo acima da barra de ações -->
     <div class="fs-page-pill">
       <button id="fsPrevPageBtn" class="fs-pill-btn" type="button">‹ Anterior</button>
       <span id="fsPageBadge" class="fs-page-badge">1 / 1</span>
       <button id="fsNextPageBtn" class="fs-pill-btn" type="button">Próxima ›</button>
     </div>
 
-    <!-- Gaveta rápida para Extrair páginas dentro do leitor -->
     <div id="fsExtractDrawer" class="fs-extract-drawer hidden">
       <div class="fs-extract-row">
         <input id="fsExtractInput" class="fs-extract-input" type="text" placeholder="Páginas (ex.: 1, 3-4)" />
@@ -143,7 +92,6 @@
       </div>
     </div>
 
-    <!-- Barra inferior de ações rápidas (Opção 2) -->
     <footer class="fs-bottom-bar">
       <button id="fsZoomBtn" class="fs-action-btn" type="button">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>

@@ -1,23 +1,10 @@
 const API_BASE_URL = window.location.origin;
 
 const pdfInputEl = document.getElementById("pdfInput");
+const statusFeedbackEl = document.getElementById("statusFeedback");
 const queueCardEl = document.getElementById("queueCard");
 const queueCountBadgeEl = document.getElementById("queueCountBadge");
 const queueEl = document.getElementById("pdfQueue");
-const activeDocInfoEl = document.getElementById("activeDocInfo");
-const openSelectedBtn = document.getElementById("openSelectedBtn");
-
-const toolBtns = document.querySelectorAll(".tool-btn");
-const editBarEl = document.getElementById("editBar");
-const saveBarEl = document.getElementById("saveBar");
-
-const editActionEl = document.getElementById("editAction");
-const editParamEl = document.getElementById("editParam");
-const editParamHintEl = document.getElementById("editParamHint");
-const applyEditBtn = document.getElementById("applyEditBtn");
-const saveNameEl = document.getElementById("saveName");
-const confirmSaveBtn = document.getElementById("confirmSaveBtn");
-const outputBoxEl = document.getElementById("outputBox");
 
 // Elementos do Leitor em Tela Inteira
 const fsReaderEl = document.getElementById("fullscreenReader");
@@ -49,29 +36,6 @@ const viewFlowEl = document.getElementById("view-flow");
 const viewHistoryEl = document.getElementById("view-history");
 const navBtns = document.querySelectorAll(".nav-btn");
 
-const editActionMeta = {
-  rotate: {
-    label: "Girar 90° horário",
-    placeholder: "Ex.: 90, 180 ou 270",
-    hint: "Padrão: 90° horário em todas as páginas."
-  },
-  extract_pages: {
-    label: "Extrair páginas",
-    placeholder: "Ex.: 1, 3-4",
-    hint: "Números ou intervalos a manter (vazio = todas)."
-  },
-  remove_pages: {
-    label: "Remover páginas",
-    placeholder: "Ex.: 2 ou 1, 4",
-    hint: "Números ou intervalos a remover."
-  },
-  merge: {
-    label: "Juntar toda a fila",
-    placeholder: "Não exige parâmetro",
-    hint: "Une todos os PDFs na ordem da fila."
-  }
-};
-
 if (window.pdfjsLib) {
   window.pdfjsLib.GlobalWorkerOptions.workerSrc =
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -83,16 +47,22 @@ let selectedIndex = -1;
 let activePdfDoc = null;
 let currentPageNum = 1;
 let currentRotation = 0;
-let zoomLevels = [1, 1.3, 1.65];
+const zoomLevels = [1, 1.3, 1.65];
 let zoomStepIndex = 0;
-
-let hasEdits = false;
-let lastEditAction = "rotate";
-let lastEditParam = "90";
-let isSaving = false;
+let hasRotationEdit = false;
 
 function formatSizeKb(bytes) {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function showFeedback(message) {
+  if (!message) {
+    statusFeedbackEl.textContent = "";
+    statusFeedbackEl.classList.add("hidden");
+    return;
+  }
+  statusFeedbackEl.textContent = message;
+  statusFeedbackEl.classList.remove("hidden");
 }
 
 function getSelectedFile() {
@@ -108,66 +78,15 @@ function logHistory(text) {
   historyEl.prepend(li);
 }
 
-function syncSaveState() {
-  const file = getSelectedFile();
-  confirmSaveBtn.disabled = isSaving || !hasEdits || !file;
-  confirmSaveBtn.textContent = isSaving ? "Salvando..." : "Salvar";
-}
-
-function syncEditActionUX() {
-  const meta = editActionMeta[editActionEl.value] || editActionMeta.rotate;
-  editParamEl.placeholder = meta.placeholder;
-  editParamEl.disabled = editActionEl.value === "merge";
-  if (editActionEl.value === "merge") {
-    editParamEl.value = "";
-    editParamHintEl.textContent = `${meta.hint} (${queuedFiles.length} arquivo(s) na fila).`;
-  } else {
-    editParamHintEl.textContent = meta.hint;
-  }
-}
-
-function setEditorTool(tool) {
-  toolBtns.forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.tool === tool);
-  });
-
-  editBarEl.classList.toggle("hidden", tool !== "edit");
-  saveBarEl.classList.toggle("hidden", tool !== "save");
-  if (tool === "edit") {
-    syncEditActionUX();
-  }
-  syncSaveState();
-}
-
-function updateSelectedInfoUI() {
-  const file = getSelectedFile();
-  if (!file) {
-    activeDocInfoEl.textContent = "Nenhum PDF selecionado.";
-    openSelectedBtn.disabled = true;
-    return;
-  }
-
-  activeDocInfoEl.textContent = `Selecionado: ${file.name} (${formatSizeKb(file.size)})`;
-  openSelectedBtn.disabled = false;
-  saveNameEl.value = `${file.name.replace(/\.pdf$/i, "")}_editado.pdf`;
-}
-
 function selectFileAt(index) {
   if (index < 0 || index >= queuedFiles.length) {
     selectedIndex = -1;
   } else {
     selectedIndex = index;
   }
-  hasEdits = false;
+  hasRotationEdit = false;
   currentRotation = 0;
   renderQueue();
-  updateSelectedInfoUI();
-  syncSaveState();
-
-  const file = getSelectedFile();
-  if (file) {
-    outputBoxEl.textContent = `Arquivo ativo: ${file.name}. Toque em "Abrir" para visualizar em tela inteira.`;
-  }
 }
 
 function renderQueue() {
@@ -178,16 +97,14 @@ function renderQueue() {
 
   if (!queuedFiles.length) {
     selectedIndex = -1;
-    hasEdits = false;
-    updateSelectedInfoUI();
-    syncSaveState();
-    syncEditActionUX();
+    hasRotationEdit = false;
     return;
   }
 
   queuedFiles.forEach((file, index) => {
+    const isSelected = index === selectedIndex;
     const li = document.createElement("li");
-    if (index === selectedIndex) {
+    if (isSelected) {
       li.classList.add("selected");
     }
 
@@ -206,10 +123,9 @@ function renderQueue() {
 
     const sizeSpan = document.createElement("span");
     sizeSpan.className = "queue-item-size";
-    sizeSpan.textContent =
-      index === selectedIndex
-        ? `${formatSizeKb(file.size)} · Selecionado`
-        : formatSizeKb(file.size);
+    sizeSpan.textContent = isSelected
+      ? `${formatSizeKb(file.size)} · Selecionado`
+      : formatSizeKb(file.size);
 
     textWrap.appendChild(nameSpan);
     textWrap.appendChild(sizeSpan);
@@ -225,7 +141,7 @@ function renderQueue() {
     openBtn.textContent = "Abrir";
     openBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
-      if (selectedIndex !== index) {
+      if (!isSelected) {
         selectFileAt(index);
       }
       await openFullscreenReader(queuedFiles[index]);
@@ -242,7 +158,6 @@ function renderQueue() {
       if (!queuedFiles.length) {
         selectedIndex = -1;
         activePdfDoc = null;
-        outputBoxEl.textContent = 'Adicione um PDF acima e clique em "Abrir" para visualizar em tela cheia.';
       } else if (selectedIndex >= queuedFiles.length) {
         selectedIndex = queuedFiles.length - 1;
       } else if (index < selectedIndex) {
@@ -250,8 +165,6 @@ function renderQueue() {
       }
 
       renderQueue();
-      updateSelectedInfoUI();
-      syncSaveState();
     });
 
     li.addEventListener("click", () => {
@@ -265,9 +178,6 @@ function renderQueue() {
     li.appendChild(actionsWrap);
     queueEl.appendChild(li);
   });
-
-  syncSaveState();
-  syncEditActionUX();
 }
 
 /* =========================================================
@@ -306,11 +216,14 @@ async function renderFullscreenPage(pageNum) {
 async function openFullscreenReader(file) {
   if (!file) return;
   if (!window.pdfjsLib) {
-    outputBoxEl.textContent = "PDF.js não carregou. Verifique a conexão.";
+    showFeedback("PDF.js não carregou. Verifique a conexão com a internet.");
     return;
   }
 
+  showFeedback("");
   zoomStepIndex = 0;
+  currentRotation = 0;
+  hasRotationEdit = false;
   fsZoomLabelEl.textContent = "Zoom 100%";
   fsReaderEl.classList.remove("immersive");
   fsExtractDrawerEl.classList.add("hidden");
@@ -326,10 +239,10 @@ async function openFullscreenReader(file) {
     activePdfDoc = await loadingTask.promise;
 
     await renderFullscreenPage(1);
-    logHistory(`Leitura em tela cheia — ${file.name}`);
+    logHistory(`Leitura — ${file.name}`);
   } catch (err) {
     closeFullscreenReader();
-    outputBoxEl.textContent = `Erro ao abrir PDF: ${err.message || err}`;
+    showFeedback(`Erro ao abrir PDF: ${err.message || err}`);
   }
 }
 
@@ -340,7 +253,6 @@ function closeFullscreenReader() {
   document.body.classList.remove("no-scroll");
 }
 
-// Toque único na área central alterna o Modo Imersivo
 fsCanvasStageEl.addEventListener("click", () => {
   fsReaderEl.classList.toggle("immersive");
 });
@@ -357,7 +269,6 @@ fsNextPageBtn.addEventListener("click", () => {
   }
 });
 
-// Botão Zoom (cicla 100% -> 130% -> 165%)
 fsZoomBtn.addEventListener("click", async () => {
   zoomStepIndex = (zoomStepIndex + 1) % zoomLevels.length;
   const pct = Math.round(zoomLevels[zoomStepIndex] * 100);
@@ -365,22 +276,17 @@ fsZoomBtn.addEventListener("click", async () => {
   await renderFullscreenPage(currentPageNum);
 });
 
-// Botão Girar (gira 90° na hora e marca edição pronta para salvar)
 fsRotateBtn.addEventListener("click", async () => {
   const file = getSelectedFile();
   if (!activePdfDoc || !file) return;
 
   currentRotation = (currentRotation + 90) % 360;
-  lastEditAction = "rotate";
-  lastEditParam = String(currentRotation === 0 ? 360 : currentRotation);
-  hasEdits = currentRotation !== 0;
-  syncSaveState();
+  hasRotationEdit = currentRotation !== 0;
 
   await renderFullscreenPage(currentPageNum);
   logHistory(`Girar (${currentRotation}°) — ${file.name}`);
 });
 
-// Botão Extrair (abre gaveta rápida dentro do leitor)
 fsExtractBtn.addEventListener("click", () => {
   fsExtractDrawerEl.classList.toggle("hidden");
   if (!fsExtractDrawerEl.classList.contains("hidden")) {
@@ -397,16 +303,20 @@ fsExtractConfirmBtn.addEventListener("click", async () => {
   const pagesParam = fsExtractInputEl.value.trim();
   if (!file || !pagesParam) return;
 
-  await processSingleFileAction(file, "extract_pages", pagesParam, `${file.name.replace(/\.pdf$/i, "")}_extraido.pdf`);
+  await processSingleFileAction(
+    file,
+    "extract_pages",
+    pagesParam,
+    `${file.name.replace(/\.pdf$/i, "")}_extraido.pdf`
+  );
   fsExtractDrawerEl.classList.add("hidden");
 });
 
-// Botão Salvar no rodapé do leitor
 fsSaveBtn.addEventListener("click", async () => {
   const file = getSelectedFile();
   if (!file) return;
 
-  if (hasEdits && currentRotation !== 0) {
+  if (hasRotationEdit && currentRotation !== 0) {
     await processSingleFileAction(
       file,
       "rotate",
@@ -418,13 +328,11 @@ fsSaveBtn.addEventListener("click", async () => {
   }
 });
 
-// Botão Baixar no topo do leitor
 fsDownloadBtn.addEventListener("click", () => {
   const file = getSelectedFile();
   if (file) triggerDirectDownload(file, file.name);
 });
 
-// Botão Compartilhar no topo do leitor
 fsShareBtn.addEventListener("click", async () => {
   const file = getSelectedFile();
   if (!file) return;
@@ -436,9 +344,7 @@ fsShareBtn.addEventListener("click", async () => {
         files: [file]
       });
       return;
-    } catch (_) {
-      // Usuário cancelou ou navegador bloqueou share de arquivo
-    }
+    } catch (_) {}
   }
   triggerDirectDownload(file, file.name);
 });
@@ -480,12 +386,10 @@ async function processSingleFileAction(file, action, param, outName) {
     if (selectedIndex >= 0) {
       queuedFiles[selectedIndex] = updatedFile;
       renderQueue();
-      updateSelectedInfoUI();
     }
 
     currentRotation = 0;
-    hasEdits = false;
-    syncSaveState();
+    hasRotationEdit = false;
 
     const newBuffer = await blob.arrayBuffer();
     const loadingTask = window.pdfjsLib.getDocument({ data: newBuffer });
@@ -494,15 +398,13 @@ async function processSingleFileAction(file, action, param, outName) {
     await renderFullscreenPage(1);
 
     logHistory(`Salvar (${outName})`);
-    outputBoxEl.textContent = `Arquivo salvo: ${outName}`;
   } catch (err) {
     fsDocSubtitleEl.textContent = `Erro: ${err.message || err}`;
-    outputBoxEl.textContent = `Falha ao processar: ${err.message || err}`;
   }
 }
 
 /* =========================================================
-   CONTROLES DA TELA PRINCIPAL
+   ADIÇÃO DE MÚLTIPLOS ARQUIVOS NA FILA
    ========================================================= */
 
 function isPdfFile(file) {
@@ -516,11 +418,12 @@ function handleFilesSelected(files) {
 
   const validFiles = files.filter(isPdfFile);
   if (!validFiles.length) {
-    outputBoxEl.textContent = "Selecione um arquivo PDF válido.";
+    showFeedback("Selecione apenas arquivos PDF válidos.");
     pdfInputEl.value = "";
     return;
   }
 
+  showFeedback("");
   const firstNewIndex = queuedFiles.length;
   validFiles.forEach((file) => queuedFiles.push(file));
   pdfInputEl.value = "";
@@ -531,90 +434,6 @@ function handleFilesSelected(files) {
 pdfInputEl.addEventListener("change", () => {
   const files = Array.from(pdfInputEl.files || []);
   handleFilesSelected(files);
-});
-
-openSelectedBtn.addEventListener("click", async () => {
-  const file = getSelectedFile();
-  if (file) {
-    await openFullscreenReader(file);
-  }
-});
-
-editActionEl.addEventListener("change", syncEditActionUX);
-
-toolBtns.forEach((btn) => {
-  btn.addEventListener("click", () => setEditorTool(btn.dataset.tool));
-});
-
-applyEditBtn.addEventListener("click", () => {
-  const file = getSelectedFile();
-  if (!file) {
-    outputBoxEl.textContent = "Selecione um PDF na fila primeiro.";
-    return;
-  }
-
-  const action = editActionEl.value;
-  const meta = editActionMeta[action] || editActionMeta.rotate;
-  const param = action === "merge" ? "" : editParamEl.value.trim() || (action === "rotate" ? "90" : "");
-
-  lastEditAction = action;
-  lastEditParam = param;
-  hasEdits = true;
-  syncSaveState();
-
-  outputBoxEl.textContent = `${meta.label} configurado para "${file.name}". Vá em Salvar.`;
-  logHistory(`Editar (${meta.label}) — ${file.name}`);
-});
-
-confirmSaveBtn.addEventListener("click", async () => {
-  const file = getSelectedFile();
-  if (!hasEdits || !file || isSaving) {
-    outputBoxEl.textContent = "Aplique uma edição antes de salvar.";
-    return;
-  }
-
-  const rawName = (saveNameEl.value.trim() || "pdf_flow_editado.pdf").replace(/\.pdf$/i, "");
-  const outName = `${rawName}.pdf`;
-
-  const formData = new FormData();
-  if (lastEditAction === "merge") {
-    queuedFiles.forEach((f) => formData.append("files", f));
-  } else {
-    formData.append("files", file);
-  }
-  formData.append("action", lastEditAction);
-  formData.append("param", lastEditParam);
-  formData.append("output_name", outName);
-
-  isSaving = true;
-  syncSaveState();
-  outputBoxEl.textContent = `Gerando ${outName}...`;
-
-  try {
-    const res = await fetch(`${API_BASE_URL}/api/process`, {
-      method: "POST",
-      body: formData
-    });
-
-    if (!res.ok) {
-      const errPayload = await res.json().catch(() => ({}));
-      throw new Error(errPayload.detail || `Erro HTTP ${res.status}`);
-    }
-
-    const blob = await res.blob();
-    triggerDirectDownload(blob, outName);
-
-    logHistory(`Salvar (${outName})`);
-    hasEdits = false;
-    isSaving = false;
-    syncSaveState();
-
-    outputBoxEl.textContent = `Baixado: ${outName} (${formatSizeKb(blob.size)})`;
-  } catch (err) {
-    isSaving = false;
-    syncSaveState();
-    outputBoxEl.textContent = `Falha ao salvar: ${err.message || err}`;
-  }
 });
 
 window.addEventListener("resize", () => {
@@ -639,8 +458,6 @@ navBtns.forEach((btn) => {
 });
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-if ("serviceWorker" in navigator) {
   window.addEventListener("load", async () => {
     try {
       const reg = await navigator.serviceWorker.register("/sw.js", {
@@ -650,10 +467,5 @@ if ("serviceWorker" in navigator) {
     } catch (_) {}
   });
 }
-  });
-}
 
 renderQueue();
-updateSelectedInfoUI();
-syncSaveState();
-syncEditActionUX();
