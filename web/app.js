@@ -1,10 +1,19 @@
 const API_BASE_URL = window.location.origin;
 
 const pdfInputEl = document.getElementById("pdfInput");
+const uploadDropzoneBtn = document.getElementById("uploadDropzoneBtn");
+const dropzoneHintEl = document.getElementById("dropzoneHint");
 const statusFeedbackEl = document.getElementById("statusFeedback");
-const queueCardEl = document.getElementById("queueCard");
+
+const toolMergeBtn = document.getElementById("toolMergeBtn");
+const toolExtractBtn = document.getElementById("toolExtractBtn");
+const toolRotateBtn = document.getElementById("toolRotateBtn");
+const toolRemovePagesBtn = document.getElementById("toolRemovePagesBtn");
+
+const emptyQueueStateEl = document.getElementById("emptyQueueState");
 const queueCountBadgeEl = document.getElementById("queueCountBadge");
 const queueEl = document.getElementById("pdfQueue");
+const mergeQueueBtn = document.getElementById("mergeQueueBtn");
 
 // Elementos do Leitor em Tela Inteira
 const fsReaderEl = document.getElementById("fullscreenReader");
@@ -19,10 +28,10 @@ const fsPrevPageBtn = document.getElementById("fsPrevPageBtn");
 const fsNextPageBtn = document.getElementById("fsNextPageBtn");
 const fsPageBadgeEl = document.getElementById("fsPageBadge");
 
-const fsExtractDrawerEl = document.getElementById("fsExtractDrawer");
-const fsExtractInputEl = document.getElementById("fsExtractInput");
-const fsExtractConfirmBtn = document.getElementById("fsExtractConfirmBtn");
-const fsExtractCloseBtn = document.getElementById("fsExtractCloseBtn");
+const fsPageDrawerEl = document.getElementById("fsPageDrawer");
+const fsPageDrawerInputEl = document.getElementById("fsPageDrawerInput");
+const fsPageDrawerConfirmBtn = document.getElementById("fsPageDrawerConfirmBtn");
+const fsPageDrawerCloseBtn = document.getElementById("fsPageDrawerCloseBtn");
 
 const fsZoomBtn = document.getElementById("fsZoomBtn");
 const fsZoomLabelEl = document.getElementById("fsZoomLabel");
@@ -43,6 +52,8 @@ if (window.pdfjsLib) {
 
 const queuedFiles = [];
 let selectedIndex = -1;
+let pendingToolAction = null;
+let drawerMode = "extract"; // "extract" | "remove"
 
 let activePdfDoc = null;
 let currentPageNum = 1;
@@ -55,13 +66,15 @@ function formatSizeKb(bytes) {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-function showFeedback(message) {
+function showFeedback(message, isInfo = false) {
   if (!message) {
     statusFeedbackEl.textContent = "";
     statusFeedbackEl.classList.add("hidden");
+    statusFeedbackEl.classList.remove("info");
     return;
   }
   statusFeedbackEl.textContent = message;
+  statusFeedbackEl.classList.toggle("info", isInfo);
   statusFeedbackEl.classList.remove("hidden");
 }
 
@@ -91,11 +104,27 @@ function selectFileAt(index) {
 
 function renderQueue() {
   queueEl.innerHTML = "";
-  queueCardEl.classList.toggle("hidden", queuedFiles.length === 0);
-  queueCountBadgeEl.textContent =
-    queuedFiles.length === 1 ? "1 arquivo" : `${queuedFiles.length} arquivos`;
+  const count = queuedFiles.length;
 
-  if (!queuedFiles.length) {
+  queueCountBadgeEl.textContent =
+    count === 1 ? "1 arquivo" : `${count} arquivos`;
+
+  dropzoneHintEl.textContent =
+    count === 0
+      ? "Toque para adicionar arquivos"
+      : `${count} na fila · Toque para adicionar mais`;
+
+  emptyQueueStateEl.classList.toggle("hidden", count > 0);
+  queueEl.classList.toggle("hidden", count === 0);
+
+  if (count >= 2) {
+    mergeQueueBtn.textContent = `Juntar ${count} arquivos em um PDF`;
+    mergeQueueBtn.classList.remove("hidden");
+  } else {
+    mergeQueueBtn.classList.add("hidden");
+  }
+
+  if (!count) {
     selectedIndex = -1;
     hasRotationEdit = false;
     return;
@@ -184,6 +213,58 @@ function renderQueue() {
    LEITOR EM TELA INTEIRA + MODO IMERSIVO
    ========================================================= */
 
+function openPageDrawer(mode) {
+  drawerMode = mode;
+  fsPageDrawerInputEl.value = "";
+  if (mode === "remove") {
+    fsPageDrawerInputEl.placeholder = "Remover páginas (ex.: 2, 4-5)";
+    fsPageDrawerConfirmBtn.textContent = "Remover";
+  } else {
+    fsPageDrawerInputEl.placeholder = "Extrair páginas (ex.: 1, 3-4)";
+    fsPageDrawerConfirmBtn.textContent = "Extrair";
+  }
+  fsPageDrawerEl.classList.remove("hidden");
+  fsPageDrawerInputEl.focus();
+}
+
+function parsePagesToKeep(spec, totalPages) {
+  const removeSet = new Set();
+  const parts = spec.split(",");
+
+  for (const rawPart of parts) {
+    const part = rawPart.trim();
+    if (!part) continue;
+    if (part.includes("-")) {
+      const [startStr, endStr] = part.split("-").map((s) => s.trim());
+      const start = Number(startStr);
+      const end = Number(endStr);
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > totalPages) {
+        throw new Error(`Intervalo inválido: "${part}" (total: ${totalPages} páginas).`);
+      }
+      for (let p = start; p <= end; p++) {
+        removeSet.add(p);
+      }
+    } else {
+      const page = Number(part);
+      if (!Number.isInteger(page) || page < 1 || page > totalPages) {
+        throw new Error(`Página inválida: "${part}" (total: ${totalPages} páginas).`);
+      }
+      removeSet.add(page);
+    }
+  }
+
+  const kept = [];
+  for (let p = 1; p <= totalPages; p++) {
+    if (!removeSet.has(p)) kept.push(p);
+  }
+
+  if (!kept.length) {
+    throw new Error("Não é possível remover todas as páginas do PDF.");
+  }
+
+  return kept.join(",");
+}
+
 async function renderFullscreenPage(pageNum) {
   if (!activePdfDoc) return;
 
@@ -213,7 +294,7 @@ async function renderFullscreenPage(pageNum) {
   fsNextPageBtn.disabled = currentPageNum >= activePdfDoc.numPages;
 }
 
-async function openFullscreenReader(file) {
+async function openFullscreenReader(file, initialTool = null) {
   if (!file) return;
   if (!window.pdfjsLib) {
     showFeedback("PDF.js não carregou. Verifique a conexão com a internet.");
@@ -222,11 +303,11 @@ async function openFullscreenReader(file) {
 
   showFeedback("");
   zoomStepIndex = 0;
-  currentRotation = 0;
-  hasRotationEdit = false;
+  currentRotation = initialTool === "rotate" ? 90 : 0;
+  hasRotationEdit = currentRotation !== 0;
   fsZoomLabelEl.textContent = "Zoom 100%";
   fsReaderEl.classList.remove("immersive");
-  fsExtractDrawerEl.classList.add("hidden");
+  fsPageDrawerEl.classList.add("hidden");
 
   fsDocTitleEl.textContent = `${file.name} (${formatSizeKb(file.size)})`;
   fsDocSubtitleEl.textContent = "Carregando...";
@@ -240,6 +321,14 @@ async function openFullscreenReader(file) {
 
     await renderFullscreenPage(1);
     logHistory(`Leitura — ${file.name}`);
+
+    if (initialTool === "extract") {
+      openPageDrawer("extract");
+    } else if (initialTool === "remove") {
+      openPageDrawer("remove");
+    } else if (initialTool === "rotate") {
+      logHistory(`Girar (90°) — ${file.name}`);
+    }
   } catch (err) {
     closeFullscreenReader();
     showFeedback(`Erro ao abrir PDF: ${err.message || err}`);
@@ -249,7 +338,7 @@ async function openFullscreenReader(file) {
 function closeFullscreenReader() {
   fsReaderEl.classList.add("hidden");
   fsReaderEl.classList.remove("immersive");
-  fsExtractDrawerEl.classList.add("hidden");
+  fsPageDrawerEl.classList.add("hidden");
   document.body.classList.remove("no-scroll");
 }
 
@@ -288,28 +377,41 @@ fsRotateBtn.addEventListener("click", async () => {
 });
 
 fsExtractBtn.addEventListener("click", () => {
-  fsExtractDrawerEl.classList.toggle("hidden");
-  if (!fsExtractDrawerEl.classList.contains("hidden")) {
-    fsExtractInputEl.focus();
+  if (!fsPageDrawerEl.classList.contains("hidden") && drawerMode === "extract") {
+    fsPageDrawerEl.classList.add("hidden");
+    return;
   }
+  openPageDrawer("extract");
 });
 
-fsExtractCloseBtn.addEventListener("click", () => {
-  fsExtractDrawerEl.classList.add("hidden");
+fsPageDrawerCloseBtn.addEventListener("click", () => {
+  fsPageDrawerEl.classList.add("hidden");
 });
 
-fsExtractConfirmBtn.addEventListener("click", async () => {
+fsPageDrawerConfirmBtn.addEventListener("click", async () => {
   const file = getSelectedFile();
-  const pagesParam = fsExtractInputEl.value.trim();
-  if (!file || !pagesParam) return;
+  const rawParam = fsPageDrawerInputEl.value.trim();
+  if (!file || !rawParam || !activePdfDoc) return;
 
-  await processSingleFileAction(
-    file,
-    "extract_pages",
-    pagesParam,
-    `${file.name.replace(/\.pdf$/i, "")}_extraido.pdf`
-  );
-  fsExtractDrawerEl.classList.add("hidden");
+  try {
+    let pagesToExtract = rawParam;
+    let suffix = "_extraido.pdf";
+
+    if (drawerMode === "remove") {
+      pagesToExtract = parsePagesToKeep(rawParam, activePdfDoc.numPages);
+      suffix = "_editado.pdf";
+    }
+
+    await processSingleFileAction(
+      file,
+      "extract_pages",
+      pagesToExtract,
+      `${file.name.replace(/\.pdf$/i, "")}${suffix}`
+    );
+    fsPageDrawerEl.classList.add("hidden");
+  } catch (err) {
+    fsDocSubtitleEl.textContent = err.message || String(err);
+  }
 });
 
 fsSaveBtn.addEventListener("click", async () => {
@@ -403,9 +505,83 @@ async function processSingleFileAction(file, action, param, outName) {
   }
 }
 
+async function mergeQueuedFiles() {
+  if (queuedFiles.length < 2) {
+    pendingToolAction = "merge";
+    showFeedback("Selecione pelo menos 2 arquivos PDF para juntar.", true);
+    pdfInputEl.click();
+    return;
+  }
+
+  const outName = "pdf_flow_unido.pdf";
+  const formData = new FormData();
+  queuedFiles.forEach((f) => formData.append("files", f));
+  formData.append("action", "merge");
+  formData.append("param", "");
+  formData.append("output_name", outName);
+
+  try {
+    showFeedback("");
+    mergeQueueBtn.disabled = true;
+    mergeQueueBtn.textContent = "Juntando arquivos...";
+
+    const res = await fetch(`${API_BASE_URL}/api/process`, {
+      method: "POST",
+      body: formData
+    });
+
+    if (!res.ok) {
+      const errPayload = await res.json().catch(() => ({}));
+      throw new Error(errPayload.detail || `Erro HTTP ${res.status}`);
+    }
+
+    const blob = await res.blob();
+    triggerDirectDownload(blob, outName);
+
+    const mergedFile = new File([blob], outName, { type: "application/pdf" });
+    queuedFiles.push(mergedFile);
+    selectFileAt(queuedFiles.length - 1);
+
+    logHistory(`Juntar (${queuedFiles.length - 1} arquivos) → ${outName}`);
+    showFeedback(`Arquivo "${outName}" criado e baixado com sucesso!`, true);
+  } catch (err) {
+    showFeedback(`Erro ao juntar PDFs: ${err.message || err}`);
+  } finally {
+    mergeQueueBtn.disabled = false;
+    renderQueue();
+  }
+}
+
 /* =========================================================
-   ADIÇÃO DE MÚLTIPLOS ARQUIVOS NA FILA
+   ATALHOS DA GRADE 2x2 & UPLOAD
    ========================================================= */
+
+function triggerQuickTool(toolName) {
+  if (toolName === "merge") {
+    mergeQueuedFiles();
+    return;
+  }
+
+  const file = getSelectedFile();
+  if (file) {
+    openFullscreenReader(file, toolName);
+    return;
+  }
+
+  pendingToolAction = toolName;
+  pdfInputEl.click();
+}
+
+uploadDropzoneBtn.addEventListener("click", () => {
+  pendingToolAction = null;
+  pdfInputEl.click();
+});
+
+toolMergeBtn.addEventListener("click", () => triggerQuickTool("merge"));
+toolExtractBtn.addEventListener("click", () => triggerQuickTool("extract"));
+toolRotateBtn.addEventListener("click", () => triggerQuickTool("rotate"));
+toolRemovePagesBtn.addEventListener("click", () => triggerQuickTool("remove"));
+mergeQueueBtn.addEventListener("click", mergeQueuedFiles);
 
 function isPdfFile(file) {
   return Boolean(file) && (
@@ -413,13 +589,14 @@ function isPdfFile(file) {
   );
 }
 
-function handleFilesSelected(files) {
+async function handleFilesSelected(files) {
   if (!files || !files.length) return;
 
   const validFiles = files.filter(isPdfFile);
   if (!validFiles.length) {
     showFeedback("Selecione apenas arquivos PDF válidos.");
     pdfInputEl.value = "";
+    pendingToolAction = null;
     return;
   }
 
@@ -429,11 +606,24 @@ function handleFilesSelected(files) {
   pdfInputEl.value = "";
 
   selectFileAt(firstNewIndex);
+
+  const actionToRun = pendingToolAction;
+  pendingToolAction = null;
+
+  if (actionToRun === "merge") {
+    if (queuedFiles.length >= 2) {
+      await mergeQueuedFiles();
+    } else {
+      showFeedback("Adicione mais 1 PDF para juntar os documentos.", true);
+    }
+  } else if (actionToRun && queuedFiles[firstNewIndex]) {
+    await openFullscreenReader(queuedFiles[firstNewIndex], actionToRun);
+  }
 }
 
-pdfInputEl.addEventListener("change", () => {
+pdfInputEl.addEventListener("change", async () => {
   const files = Array.from(pdfInputEl.files || []);
-  handleFilesSelected(files);
+  await handleFilesSelected(files);
 });
 
 window.addEventListener("resize", () => {

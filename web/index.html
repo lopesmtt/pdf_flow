@@ -14,29 +14,90 @@
 <body>
   <header class="topbar">
     <span class="topbar-title">PDF Flow</span>
-    <span class="topbar-badge">Gratuito · v0.4</span>
+    <span class="topbar-badge">Gratuito · v0.5</span>
   </header>
 
   <main class="container">
-    <section id="view-flow" class="card">
-      <h1>PDF Flow</h1>
-      <p class="subtitle">Adicione um ou mais arquivos PDF e toque em Abrir para visualizar e editar em tela cheia.</p>
+    <div id="view-flow" class="flow-stack">
+      <!-- Card Principal de Adição -->
+      <section class="card">
+        <h1>PDF Flow</h1>
+        <p class="subtitle">Adicione arquivos ou use as ferramentas rápidas.</p>
 
-      <label class="field-label" for="pdfInput">Adicionar arquivo(s) PDF</label>
-      <div class="input-group">
-        <input id="pdfInput" type="file" accept="application/pdf,.pdf" multiple />
-      </div>
-      <p id="statusFeedback" class="status-feedback hidden"></p>
-    </section>
+        <input id="pdfInput" class="hidden-file-input" type="file" accept="application/pdf,.pdf" multiple />
+        <button id="uploadDropzoneBtn" class="dropzone-box" type="button">
+          <span class="dropzone-pill">+ Escolher PDFs</span>
+          <span id="dropzoneHint" class="dropzone-hint">Toque para adicionar arquivos</span>
+        </button>
 
-    <section id="queueCard" class="card hidden">
-      <div class="section-header-row">
-        <h2>Arquivos na Fila</h2>
-        <span id="queueCountBadge" class="count-badge">0 arquivos</span>
-      </div>
-      <ul id="pdfQueue" class="item-list"></ul>
-    </section>
+        <p id="statusFeedback" class="status-feedback hidden"></p>
+      </section>
 
+      <!-- Grade 2x2 de Ferramentas Rápidas -->
+      <section class="tools-grid" aria-label="Ferramentas rápidas">
+        <button id="toolMergeBtn" class="tool-card" type="button">
+          <span class="tool-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15h6"/><path d="m12 12 3 3-3 3"/></svg>
+          </span>
+          <span class="tool-text">
+            <span class="tool-title">Juntar PDFs</span>
+            <span class="tool-desc">Combine 2 ou mais arquivos em um só</span>
+          </span>
+        </button>
+
+        <button id="toolExtractBtn" class="tool-card" type="button">
+          <span class="tool-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><rect x="8" y="12" width="8" height="6" rx="1" stroke-dasharray="2 2"/></svg>
+          </span>
+          <span class="tool-text">
+            <span class="tool-title">Extrair Páginas</span>
+            <span class="tool-desc">Separe apenas as páginas que precisa</span>
+          </span>
+        </button>
+
+        <button id="toolRotateBtn" class="tool-card" type="button">
+          <span class="tool-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+          </span>
+          <span class="tool-text">
+            <span class="tool-title">Girar Páginas</span>
+            <span class="tool-desc">Corrija orientação de páginas (90°/180°)</span>
+          </span>
+        </button>
+
+        <button id="toolRemovePagesBtn" class="tool-card" type="button">
+          <span class="tool-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+          </span>
+          <span class="tool-text">
+            <span class="tool-title">Remover Páginas</span>
+            <span class="tool-desc">Exclua folhas indesejadas do arquivo</span>
+          </span>
+        </button>
+      </section>
+
+      <!-- Card da Fila de Arquivos -->
+      <section class="card">
+        <div class="section-header-row">
+          <h2>Arquivos na Fila</h2>
+          <span id="queueCountBadge" class="count-badge">0 arquivos</span>
+        </div>
+
+        <div id="emptyQueueState" class="empty-queue-box">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <p class="empty-queue-title">Nenhum PDF na fila</p>
+          <p class="empty-queue-sub">Adicione documentos acima para abrir, girar, extrair ou juntar.</p>
+        </div>
+
+        <ul id="pdfQueue" class="item-list hidden"></ul>
+
+        <button id="mergeQueueBtn" class="btn-merge-queue hidden" type="button">
+          Juntar 2 arquivos em um PDF
+        </button>
+      </section>
+    </div>
+
+    <!-- Aba Histórico -->
     <section id="view-history" class="card hidden">
       <h2>Histórico</h2>
       <p class="subtitle">Ações realizadas nesta sessão.</p>
@@ -84,11 +145,11 @@
       <button id="fsNextPageBtn" class="fs-pill-btn" type="button">Próxima ›</button>
     </div>
 
-    <div id="fsExtractDrawer" class="fs-extract-drawer hidden">
+    <div id="fsPageDrawer" class="fs-extract-drawer hidden">
       <div class="fs-extract-row">
-        <input id="fsExtractInput" class="fs-extract-input" type="text" placeholder="Páginas (ex.: 1, 3-4)" />
-        <button id="fsExtractConfirmBtn" class="fs-extract-confirm" type="button">Extrair</button>
-        <button id="fsExtractCloseBtn" class="fs-extract-close" type="button">✕</button>
+        <input id="fsPageDrawerInput" class="fs-extract-input" type="text" placeholder="Páginas (ex.: 1, 3-4)" />
+        <button id="fsPageDrawerConfirmBtn" class="fs-extract-confirm" type="button">Extrair</button>
+        <button id="fsPageDrawerCloseBtn" class="fs-extract-close" type="button">✕</button>
       </div>
     </div>
 
