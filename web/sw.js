@@ -1,4 +1,4 @@
-const CACHE_NAME = "pdf-flow-v1";
+const CACHE_NAME = "pdf-flow-v3";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
@@ -24,10 +24,21 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.url.includes("/api/")) {
+  if (event.request.method !== "GET" || event.request.url.includes("/api/")) {
     return;
   }
+
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    fetch(event.request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const responseClone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(event.request, responseClone);
+          });
+        }
+        return networkResponse;
+      })
+      .catch(() => caches.match(event.request))
   );
 });
