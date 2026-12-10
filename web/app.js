@@ -1,8 +1,11 @@
 const API_BASE_URL = window.location.origin;
 
 const pdfInputEl = document.getElementById("pdfInput");
+const queueCardEl = document.getElementById("queueCard");
+const queueCountBadgeEl = document.getElementById("queueCountBadge");
 const queueEl = document.getElementById("pdfQueue");
 const activeDocInfoEl = document.getElementById("activeDocInfo");
+const openSelectedBtn = document.getElementById("openSelectedBtn");
 
 const toolBtns = document.querySelectorAll(".tool-btn");
 const editBarEl = document.getElementById("editBar");
@@ -14,13 +17,31 @@ const editParamHintEl = document.getElementById("editParamHint");
 const applyEditBtn = document.getElementById("applyEditBtn");
 const saveNameEl = document.getElementById("saveName");
 const confirmSaveBtn = document.getElementById("confirmSaveBtn");
-
 const outputBoxEl = document.getElementById("outputBox");
-const pdfViewerBoxEl = document.getElementById("pdfViewerBox");
-const pdfCanvasEl = document.getElementById("pdfCanvas");
-const prevPageBtn = document.getElementById("prevPageBtn");
-const nextPageBtn = document.getElementById("nextPageBtn");
-const pageIndicatorEl = document.getElementById("pageIndicator");
+
+// Elementos do Leitor em Tela Inteira
+const fsReaderEl = document.getElementById("fullscreenReader");
+const fsBackBtn = document.getElementById("fsBackBtn");
+const fsDocTitleEl = document.getElementById("fsDocTitle");
+const fsDocSubtitleEl = document.getElementById("fsDocSubtitle");
+const fsShareBtn = document.getElementById("fsShareBtn");
+const fsDownloadBtn = document.getElementById("fsDownloadBtn");
+const fsCanvasStageEl = document.getElementById("fsCanvasStage");
+const fsPdfCanvasEl = document.getElementById("fsPdfCanvas");
+const fsPrevPageBtn = document.getElementById("fsPrevPageBtn");
+const fsNextPageBtn = document.getElementById("fsNextPageBtn");
+const fsPageBadgeEl = document.getElementById("fsPageBadge");
+
+const fsExtractDrawerEl = document.getElementById("fsExtractDrawer");
+const fsExtractInputEl = document.getElementById("fsExtractInput");
+const fsExtractConfirmBtn = document.getElementById("fsExtractConfirmBtn");
+const fsExtractCloseBtn = document.getElementById("fsExtractCloseBtn");
+
+const fsZoomBtn = document.getElementById("fsZoomBtn");
+const fsZoomLabelEl = document.getElementById("fsZoomLabel");
+const fsRotateBtn = document.getElementById("fsRotateBtn");
+const fsExtractBtn = document.getElementById("fsExtractBtn");
+const fsSaveBtn = document.getElementById("fsSaveBtn");
 
 const historyEl = document.getElementById("historyList");
 const clearHistoryBtn = document.getElementById("clearHistoryBtn");
@@ -45,7 +66,7 @@ const editActionMeta = {
     hint: "Números ou intervalos a remover."
   },
   merge: {
-    label: "Juntar fila",
+    label: "Juntar toda a fila",
     placeholder: "Não exige parâmetro",
     hint: "Une todos os PDFs na ordem da fila."
   }
@@ -57,9 +78,14 @@ if (window.pdfjsLib) {
 }
 
 const queuedFiles = [];
+let selectedIndex = -1;
+
 let activePdfDoc = null;
 let currentPageNum = 1;
 let currentRotation = 0;
+let zoomLevels = [1, 1.3, 1.65];
+let zoomStepIndex = 0;
+
 let hasEdits = false;
 let lastEditAction = "rotate";
 let lastEditParam = "90";
@@ -67,6 +93,11 @@ let isSaving = false;
 
 function formatSizeKb(bytes) {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function getSelectedFile() {
+  if (selectedIndex < 0 || selectedIndex >= queuedFiles.length) return null;
+  return queuedFiles[selectedIndex];
 }
 
 function logHistory(text) {
@@ -78,7 +109,8 @@ function logHistory(text) {
 }
 
 function syncSaveState() {
-  confirmSaveBtn.disabled = isSaving || !hasEdits || queuedFiles.length === 0;
+  const file = getSelectedFile();
+  confirmSaveBtn.disabled = isSaving || !hasEdits || !file;
   confirmSaveBtn.textContent = isSaving ? "Salvando..." : "Salvar";
 }
 
@@ -107,79 +139,47 @@ function setEditorTool(tool) {
   syncSaveState();
 }
 
-async function renderPdfPage(pageNum) {
-  if (!activePdfDoc) return;
-
-  const page = await activePdfDoc.getPage(pageNum);
-  const containerWidth = pdfCanvasEl.parentElement
-    ? pdfCanvasEl.parentElement.clientWidth - 2
-    : 360;
-  const baseViewport = page.getViewport({ scale: 1, rotation: currentRotation });
-  const fitScale = Math.min(2, Math.max(0.6, containerWidth / baseViewport.width));
-  const viewport = page.getViewport({ scale: fitScale, rotation: currentRotation });
-  const ctx = pdfCanvasEl.getContext("2d");
-
-  pdfCanvasEl.width = viewport.width;
-  pdfCanvasEl.height = viewport.height;
-
-  await page.render({ canvasContext: ctx, viewport }).promise;
-  currentPageNum = pageNum;
-  pageIndicatorEl.textContent = `Página ${currentPageNum} de ${activePdfDoc.numPages}`;
-  prevPageBtn.disabled = currentPageNum <= 1;
-  nextPageBtn.disabled = currentPageNum >= activePdfDoc.numPages;
-}
-
-async function loadPdfBuffer(buffer, labelText, historyEntry) {
-  if (!window.pdfjsLib) {
-    outputBoxEl.textContent = "PDF.js não carregou. Verifique a conexão.";
+function updateSelectedInfoUI() {
+  const file = getSelectedFile();
+  if (!file) {
+    activeDocInfoEl.textContent = "Nenhum PDF selecionado.";
+    openSelectedBtn.disabled = true;
     return;
   }
 
-  const loadingTask = window.pdfjsLib.getDocument({ data: buffer });
-  activePdfDoc = await loadingTask.promise;
-
-  pdfViewerBoxEl.classList.remove("hidden");
-  await renderPdfPage(1);
-
-  if (labelText) {
-    activeDocInfoEl.textContent = labelText;
-  }
-  if (historyEntry) {
-    logHistory(historyEntry);
-  }
+  activeDocInfoEl.textContent = `Selecionado: ${file.name} (${formatSizeKb(file.size)})`;
+  openSelectedBtn.disabled = false;
+  saveNameEl.value = `${file.name.replace(/\.pdf$/i, "")}_editado.pdf`;
 }
 
-async function openPdfAutomatically(file) {
-  if (!file) return;
-
-  currentRotation = 0;
+function selectFileAt(index) {
+  if (index < 0 || index >= queuedFiles.length) {
+    selectedIndex = -1;
+  } else {
+    selectedIndex = index;
+  }
   hasEdits = false;
+  currentRotation = 0;
+  renderQueue();
+  updateSelectedInfoUI();
   syncSaveState();
 
-  const info = `${file.name} (${formatSizeKb(file.size)})`;
-  activeDocInfoEl.textContent = info;
-  outputBoxEl.textContent = `Abrindo ${file.name}...`;
-
-  try {
-    const buffer = await file.arrayBuffer();
-    await loadPdfBuffer(buffer, info, `Leitura — ${file.name}`);
-    outputBoxEl.textContent = `${file.name} · ${activePdfDoc.numPages} pág.`;
-  } catch (err) {
-    pdfViewerBoxEl.classList.add("hidden");
-    outputBoxEl.textContent = `Erro ao abrir: ${err.message || err}`;
+  const file = getSelectedFile();
+  if (file) {
+    outputBoxEl.textContent = `Arquivo ativo: ${file.name}. Toque em "Abrir" para visualizar em tela inteira.`;
   }
 }
 
 function renderQueue() {
   queueEl.innerHTML = "";
-
-  const queueCard = queueEl.closest(".card");
-  if (queueCard) {
-    queueCard.classList.toggle("hidden", queuedFiles.length === 0);
-  }
+  queueCardEl.classList.toggle("hidden", queuedFiles.length === 0);
+  queueCountBadgeEl.textContent =
+    queuedFiles.length === 1 ? "1 arquivo" : `${queuedFiles.length} arquivos`;
 
   if (!queuedFiles.length) {
+    selectedIndex = -1;
     hasEdits = false;
+    updateSelectedInfoUI();
     syncSaveState();
     syncEditActionUX();
     return;
@@ -187,35 +187,82 @@ function renderQueue() {
 
   queuedFiles.forEach((file, index) => {
     const li = document.createElement("li");
+    if (index === selectedIndex) {
+      li.classList.add("selected");
+    }
 
-    const labelSpan = document.createElement("span");
-    labelSpan.textContent = `${index + 1}. ${file.name} (${formatSizeKb(file.size)})`;
+    const infoWrap = document.createElement("div");
+    infoWrap.className = "queue-item-info";
+
+    const radio = document.createElement("span");
+    radio.className = "queue-radio";
+
+    const textWrap = document.createElement("div");
+    textWrap.className = "queue-item-text";
+
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "queue-item-name";
+    nameSpan.textContent = `${index + 1}. ${file.name}`;
+
+    const sizeSpan = document.createElement("span");
+    sizeSpan.className = "queue-item-size";
+    sizeSpan.textContent =
+      index === selectedIndex
+        ? `${formatSizeKb(file.size)} · Selecionado`
+        : formatSizeKb(file.size);
+
+    textWrap.appendChild(nameSpan);
+    textWrap.appendChild(sizeSpan);
+    infoWrap.appendChild(radio);
+    infoWrap.appendChild(textWrap);
+
+    const actionsWrap = document.createElement("div");
+    actionsWrap.className = "queue-item-actions";
+
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "open-item-btn";
+    openBtn.textContent = "Abrir";
+    openBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (selectedIndex !== index) {
+        selectFileAt(index);
+      }
+      await openFullscreenReader(queuedFiles[index]);
+    });
 
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
     removeBtn.className = "remove-btn";
     removeBtn.textContent = "Remover";
-    removeBtn.addEventListener("click", async () => {
-      const wasFirst = index === 0;
+    removeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       queuedFiles.splice(index, 1);
-      renderQueue();
 
-      if (wasFirst) {
-        if (queuedFiles.length) {
-          await openPdfAutomatically(queuedFiles[0]);
-        } else {
-          activePdfDoc = null;
-          hasEdits = false;
-          syncSaveState();
-          activeDocInfoEl.textContent = "Nenhum PDF carregado no editor.";
-          pdfViewerBoxEl.classList.add("hidden");
-          outputBoxEl.textContent = "Escolha um PDF para abrir na hora.";
-        }
+      if (!queuedFiles.length) {
+        selectedIndex = -1;
+        activePdfDoc = null;
+        outputBoxEl.textContent = 'Adicione um PDF acima e clique em "Abrir" para visualizar em tela cheia.';
+      } else if (selectedIndex >= queuedFiles.length) {
+        selectedIndex = queuedFiles.length - 1;
+      } else if (index < selectedIndex) {
+        selectedIndex -= 1;
       }
+
+      renderQueue();
+      updateSelectedInfoUI();
+      syncSaveState();
     });
 
-    li.appendChild(labelSpan);
-    li.appendChild(removeBtn);
+    li.addEventListener("click", () => {
+      selectFileAt(index);
+    });
+
+    actionsWrap.appendChild(openBtn);
+    actionsWrap.appendChild(removeBtn);
+
+    li.appendChild(infoWrap);
+    li.appendChild(actionsWrap);
     queueEl.appendChild(li);
   });
 
@@ -223,13 +270,248 @@ function renderQueue() {
   syncEditActionUX();
 }
 
+/* =========================================================
+   LEITOR EM TELA INTEIRA + MODO IMERSIVO
+   ========================================================= */
+
+async function renderFullscreenPage(pageNum) {
+  if (!activePdfDoc) return;
+
+  const page = await activePdfDoc.getPage(pageNum);
+  const stageWidth = Math.max(280, fsCanvasStageEl.clientWidth - 20);
+  const baseViewport = page.getViewport({ scale: 1, rotation: currentRotation });
+
+  const zoomFactor = zoomLevels[zoomStepIndex] || 1;
+  const fitScale = (stageWidth / baseViewport.width) * zoomFactor;
+  const outputScale = window.devicePixelRatio || 1;
+
+  const viewport = page.getViewport({ scale: fitScale, rotation: currentRotation });
+  const ctx = fsPdfCanvasEl.getContext("2d");
+
+  fsPdfCanvasEl.width = Math.floor(viewport.width * outputScale);
+  fsPdfCanvasEl.height = Math.floor(viewport.height * outputScale);
+  fsPdfCanvasEl.style.width = `${Math.floor(viewport.width)}px`;
+  fsPdfCanvasEl.style.height = `${Math.floor(viewport.height)}px`;
+
+  ctx.setTransform(outputScale, 0, 0, outputScale, 0, 0);
+  await page.render({ canvasContext: ctx, viewport }).promise;
+
+  currentPageNum = pageNum;
+  fsPageBadgeEl.textContent = `${currentPageNum} / ${activePdfDoc.numPages}`;
+  fsDocSubtitleEl.textContent = `Página ${currentPageNum} de ${activePdfDoc.numPages}`;
+  fsPrevPageBtn.disabled = currentPageNum <= 1;
+  fsNextPageBtn.disabled = currentPageNum >= activePdfDoc.numPages;
+}
+
+async function openFullscreenReader(file) {
+  if (!file) return;
+  if (!window.pdfjsLib) {
+    outputBoxEl.textContent = "PDF.js não carregou. Verifique a conexão.";
+    return;
+  }
+
+  zoomStepIndex = 0;
+  fsZoomLabelEl.textContent = "Zoom 100%";
+  fsReaderEl.classList.remove("immersive");
+  fsExtractDrawerEl.classList.add("hidden");
+
+  fsDocTitleEl.textContent = `${file.name} (${formatSizeKb(file.size)})`;
+  fsDocSubtitleEl.textContent = "Carregando...";
+  fsReaderEl.classList.remove("hidden");
+  document.body.classList.add("no-scroll");
+
+  try {
+    const buffer = await file.arrayBuffer();
+    const loadingTask = window.pdfjsLib.getDocument({ data: buffer });
+    activePdfDoc = await loadingTask.promise;
+
+    await renderFullscreenPage(1);
+    logHistory(`Leitura em tela cheia — ${file.name}`);
+  } catch (err) {
+    closeFullscreenReader();
+    outputBoxEl.textContent = `Erro ao abrir PDF: ${err.message || err}`;
+  }
+}
+
+function closeFullscreenReader() {
+  fsReaderEl.classList.add("hidden");
+  fsReaderEl.classList.remove("immersive");
+  fsExtractDrawerEl.classList.add("hidden");
+  document.body.classList.remove("no-scroll");
+}
+
+// Toque único na área central alterna o Modo Imersivo
+fsCanvasStageEl.addEventListener("click", () => {
+  fsReaderEl.classList.toggle("immersive");
+});
+
+fsBackBtn.addEventListener("click", closeFullscreenReader);
+
+fsPrevPageBtn.addEventListener("click", () => {
+  if (currentPageNum > 1) renderFullscreenPage(currentPageNum - 1);
+});
+
+fsNextPageBtn.addEventListener("click", () => {
+  if (activePdfDoc && currentPageNum < activePdfDoc.numPages) {
+    renderFullscreenPage(currentPageNum + 1);
+  }
+});
+
+// Botão Zoom (cicla 100% -> 130% -> 165%)
+fsZoomBtn.addEventListener("click", async () => {
+  zoomStepIndex = (zoomStepIndex + 1) % zoomLevels.length;
+  const pct = Math.round(zoomLevels[zoomStepIndex] * 100);
+  fsZoomLabelEl.textContent = `Zoom ${pct}%`;
+  await renderFullscreenPage(currentPageNum);
+});
+
+// Botão Girar (gira 90° na hora e marca edição pronta para salvar)
+fsRotateBtn.addEventListener("click", async () => {
+  const file = getSelectedFile();
+  if (!activePdfDoc || !file) return;
+
+  currentRotation = (currentRotation + 90) % 360;
+  lastEditAction = "rotate";
+  lastEditParam = String(currentRotation === 0 ? 360 : currentRotation);
+  hasEdits = currentRotation !== 0;
+  syncSaveState();
+
+  await renderFullscreenPage(currentPageNum);
+  logHistory(`Girar (${currentRotation}°) — ${file.name}`);
+});
+
+// Botão Extrair (abre gaveta rápida dentro do leitor)
+fsExtractBtn.addEventListener("click", () => {
+  fsExtractDrawerEl.classList.toggle("hidden");
+  if (!fsExtractDrawerEl.classList.contains("hidden")) {
+    fsExtractInputEl.focus();
+  }
+});
+
+fsExtractCloseBtn.addEventListener("click", () => {
+  fsExtractDrawerEl.classList.add("hidden");
+});
+
+fsExtractConfirmBtn.addEventListener("click", async () => {
+  const file = getSelectedFile();
+  const pagesParam = fsExtractInputEl.value.trim();
+  if (!file || !pagesParam) return;
+
+  await processSingleFileAction(file, "extract_pages", pagesParam, `${file.name.replace(/\.pdf$/i, "")}_extraido.pdf`);
+  fsExtractDrawerEl.classList.add("hidden");
+});
+
+// Botão Salvar no rodapé do leitor
+fsSaveBtn.addEventListener("click", async () => {
+  const file = getSelectedFile();
+  if (!file) return;
+
+  if (hasEdits && currentRotation !== 0) {
+    await processSingleFileAction(
+      file,
+      "rotate",
+      String(currentRotation),
+      `${file.name.replace(/\.pdf$/i, "")}_girado.pdf`
+    );
+  } else {
+    triggerDirectDownload(file, file.name);
+  }
+});
+
+// Botão Baixar no topo do leitor
+fsDownloadBtn.addEventListener("click", () => {
+  const file = getSelectedFile();
+  if (file) triggerDirectDownload(file, file.name);
+});
+
+// Botão Compartilhar no topo do leitor
+fsShareBtn.addEventListener("click", async () => {
+  const file = getSelectedFile();
+  if (!file) return;
+
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({
+        title: file.name,
+        files: [file]
+      });
+      return;
+    } catch (_) {
+      // Usuário cancelou ou navegador bloqueou share de arquivo
+    }
+  }
+  triggerDirectDownload(file, file.name);
+});
+
+function triggerDirectDownload(blobOrFile, filename) {
+  const url = URL.createObjectURL(blobOrFile);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function processSingleFileAction(file, action, param, outName) {
+  const formData = new FormData();
+  formData.append("files", file);
+  formData.append("action", action);
+  formData.append("param", param);
+  formData.append("output_name", outName);
+
+  try {
+    fsDocSubtitleEl.textContent = "Processando...";
+    const res = await fetch(`${API_BASE_URL}/api/process`, {
+      method: "POST",
+      body: formData
+    });
+
+    if (!res.ok) {
+      const errPayload = await res.json().catch(() => ({}));
+      throw new Error(errPayload.detail || `Erro HTTP ${res.status}`);
+    }
+
+    const blob = await res.blob();
+    triggerDirectDownload(blob, outName);
+
+    const updatedFile = new File([blob], outName, { type: "application/pdf" });
+    if (selectedIndex >= 0) {
+      queuedFiles[selectedIndex] = updatedFile;
+      renderQueue();
+      updateSelectedInfoUI();
+    }
+
+    currentRotation = 0;
+    hasEdits = false;
+    syncSaveState();
+
+    const newBuffer = await blob.arrayBuffer();
+    const loadingTask = window.pdfjsLib.getDocument({ data: newBuffer });
+    activePdfDoc = await loadingTask.promise;
+    fsDocTitleEl.textContent = `${outName} (${formatSizeKb(blob.size)})`;
+    await renderFullscreenPage(1);
+
+    logHistory(`Salvar (${outName})`);
+    outputBoxEl.textContent = `Arquivo salvo: ${outName}`;
+  } catch (err) {
+    fsDocSubtitleEl.textContent = `Erro: ${err.message || err}`;
+    outputBoxEl.textContent = `Falha ao processar: ${err.message || err}`;
+  }
+}
+
+/* =========================================================
+   CONTROLES DA TELA PRINCIPAL
+   ========================================================= */
+
 function isPdfFile(file) {
   return Boolean(file) && (
     file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
   );
 }
 
-async function handleFilesSelected(files) {
+function handleFilesSelected(files) {
   if (!files || !files.length) return;
 
   const validFiles = files.filter(isPdfFile);
@@ -239,17 +521,23 @@ async function handleFilesSelected(files) {
     return;
   }
 
-  const targetFile = validFiles[0];
+  const firstNewIndex = queuedFiles.length;
   validFiles.forEach((file) => queuedFiles.push(file));
-  renderQueue();
   pdfInputEl.value = "";
 
-  await openPdfAutomatically(targetFile);
+  selectFileAt(firstNewIndex);
 }
 
-pdfInputEl.addEventListener("change", async () => {
+pdfInputEl.addEventListener("change", () => {
   const files = Array.from(pdfInputEl.files || []);
-  await handleFilesSelected(files);
+  handleFilesSelected(files);
+});
+
+openSelectedBtn.addEventListener("click", async () => {
+  const file = getSelectedFile();
+  if (file) {
+    await openFullscreenReader(file);
+  }
 });
 
 editActionEl.addEventListener("change", syncEditActionUX);
@@ -258,9 +546,10 @@ toolBtns.forEach((btn) => {
   btn.addEventListener("click", () => setEditorTool(btn.dataset.tool));
 });
 
-applyEditBtn.addEventListener("click", async () => {
-  if (!queuedFiles.length) {
-    outputBoxEl.textContent = "Escolha um PDF primeiro.";
+applyEditBtn.addEventListener("click", () => {
+  const file = getSelectedFile();
+  if (!file) {
+    outputBoxEl.textContent = "Selecione um PDF na fila primeiro.";
     return;
   }
 
@@ -273,20 +562,13 @@ applyEditBtn.addEventListener("click", async () => {
   hasEdits = true;
   syncSaveState();
 
-  if (action === "rotate" && activePdfDoc) {
-    const angle = Number(param);
-    currentRotation = [90, 180, 270].includes(angle)
-      ? (currentRotation + angle) % 360
-      : (currentRotation + 90) % 360;
-    await renderPdfPage(currentPageNum);
-  }
-
-  outputBoxEl.textContent = `${meta.label} pronto. Vá em Salvar.`;
-  logHistory(`Editar (${meta.label}) — ${queuedFiles[0].name}`);
+  outputBoxEl.textContent = `${meta.label} configurado para "${file.name}". Vá em Salvar.`;
+  logHistory(`Editar (${meta.label}) — ${file.name}`);
 });
 
 confirmSaveBtn.addEventListener("click", async () => {
-  if (!hasEdits || !queuedFiles.length || isSaving) {
+  const file = getSelectedFile();
+  if (!hasEdits || !file || isSaving) {
     outputBoxEl.textContent = "Aplique uma edição antes de salvar.";
     return;
   }
@@ -295,7 +577,11 @@ confirmSaveBtn.addEventListener("click", async () => {
   const outName = `${rawName}.pdf`;
 
   const formData = new FormData();
-  queuedFiles.forEach((file) => formData.append("files", file));
+  if (lastEditAction === "merge") {
+    queuedFiles.forEach((f) => formData.append("files", f));
+  } else {
+    formData.append("files", file);
+  }
   formData.append("action", lastEditAction);
   formData.append("param", lastEditParam);
   formData.append("output_name", outName);
@@ -316,25 +602,14 @@ confirmSaveBtn.addEventListener("click", async () => {
     }
 
     const blob = await res.blob();
-    const savedBuffer = await blob.arrayBuffer();
+    triggerDirectDownload(blob, outName);
 
-    const downloadUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = downloadUrl;
-    link.download = outName;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(downloadUrl);
-
-    currentRotation = 0;
-    await loadPdfBuffer(savedBuffer, `${outName} (${formatSizeKb(blob.size)})`, `Salvar (${outName})`);
-
+    logHistory(`Salvar (${outName})`);
     hasEdits = false;
     isSaving = false;
     syncSaveState();
 
-    outputBoxEl.textContent = `Baixado: ${outName} (${activePdfDoc ? activePdfDoc.numPages : "-"} pág.)`;
+    outputBoxEl.textContent = `Baixado: ${outName} (${formatSizeKb(blob.size)})`;
   } catch (err) {
     isSaving = false;
     syncSaveState();
@@ -342,19 +617,9 @@ confirmSaveBtn.addEventListener("click", async () => {
   }
 });
 
-prevPageBtn.addEventListener("click", () => {
-  if (currentPageNum > 1) renderPdfPage(currentPageNum - 1);
-});
-
-nextPageBtn.addEventListener("click", () => {
-  if (activePdfDoc && currentPageNum < activePdfDoc.numPages) {
-    renderPdfPage(currentPageNum + 1);
-  }
-});
-
 window.addEventListener("resize", () => {
-  if (activePdfDoc && !pdfViewerBoxEl.classList.contains("hidden")) {
-    renderPdfPage(currentPageNum);
+  if (activePdfDoc && !fsReaderEl.classList.contains("hidden")) {
+    renderFullscreenPage(currentPageNum);
   }
 });
 
@@ -380,5 +645,6 @@ if ("serviceWorker" in navigator) {
 }
 
 renderQueue();
+updateSelectedInfoUI();
 syncSaveState();
 syncEditActionUX();
