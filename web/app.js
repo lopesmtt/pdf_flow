@@ -356,15 +356,25 @@ function parsePagesToKeep(spec, totalPages) {
 
   return kept.join(",");
 }
-
 async function renderFullscreenPage(pageNum) {
   if (!activePdfDoc) return;
 
   const page = await activePdfDoc.getPage(pageNum);
-  const stageWidth = Math.max(280, fsCanvasStageEl.clientWidth - 20);
   const baseViewport = page.getViewport({ scale: 1, rotation: currentRotation });
 
-  const fitScale = (stageWidth / baseViewport.width) * currentZoom;
+  const availWidth = Math.max(280, fsCanvasStageEl.clientWidth - 24);
+  const availHeight = Math.max(320, fsCanvasStageEl.clientHeight - 32);
+  const isDesktop = window.innerWidth >= 768;
+
+  let baseFitScale = availWidth / baseViewport.width;
+  if (isDesktop) {
+    const maxDesktopWidth = Math.min(availWidth, 760);
+    const widthScale = maxDesktopWidth / baseViewport.width;
+    const heightScale = availHeight / baseViewport.height;
+    baseFitScale = Math.min(widthScale, heightScale);
+  }
+
+  const fitScale = baseFitScale * currentZoom;
   const outputScale = window.devicePixelRatio || 1;
 
   const viewport = page.getViewport({ scale: fitScale, rotation: currentRotation });
@@ -391,6 +401,7 @@ async function renderFullscreenPage(pageNum) {
   fsPrevPageBtn.disabled = currentPageNum <= 1;
   fsNextPageBtn.disabled = currentPageNum >= activePdfDoc.numPages;
 }
+
 
 async function openFullscreenReader(file, initialTool = null) {
   if (!file) return;
