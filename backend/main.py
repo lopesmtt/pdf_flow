@@ -9,6 +9,9 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pypdf import PdfReader, PdfWriter
 
+
+
+
 HERE = Path(__file__).resolve()
 CANDIDATE_DIRS = [
     HERE.parent.parent / "web",
@@ -17,8 +20,20 @@ CANDIDATE_DIRS = [
 ]
 WEB_DIR = next((p for p in CANDIDATE_DIRS if (p / "index.html").exists()), HERE.parent.parent / "web")
 INDEX_FILE = WEB_DIR / "index.html"
+PRIVACY_FILE = WEB_DIR / "privacidade.html"
 
 app = FastAPI(title="PDF Flow API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.get("/privacidade")
+async def privacy_policy():
+    return FileResponse(PRIVACY_FILE, media_type="text/html")
 
 app.add_middleware(
     CORSMiddleware,
