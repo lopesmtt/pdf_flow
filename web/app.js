@@ -1,4 +1,10 @@
 const API_BASE_URL = window.location.origin;
+const THEME_STORAGE_KEY = "pdf_flow_theme";
+
+const themeToggleBtn = document.getElementById("themeToggleBtn");
+const themeIconMoon = document.getElementById("themeIconMoon");
+const themeIconSun = document.getElementById("themeIconSun");
+const themeColorMeta = document.getElementById("themeColorMeta");
 
 const pdfInputEl = document.getElementById("pdfInput");
 const uploadDropzoneBtn = document.getElementById("uploadDropzoneBtn");
@@ -45,6 +51,43 @@ const viewFlowEl = document.getElementById("view-flow");
 const viewHistoryEl = document.getElementById("view-history");
 const navBtns = document.querySelectorAll(".nav-btn");
 
+/* =========================================================
+   ALTERNÂNCIA DE TEMA (DARK MODE #0A192F)
+   ========================================================= */
+
+function applyTheme(theme) {
+  const isDark = theme === "dark";
+  document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+  themeIconMoon.classList.toggle("hidden", isDark);
+  themeIconSun.classList.toggle("hidden", !isDark);
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute("content", isDark ? "#061021" : "#0A192F");
+  }
+}
+
+function initTheme() {
+  const saved = localStorage.getItem(THEME_STORAGE_KEY);
+  if (saved === "dark" || saved === "light") {
+    applyTheme(saved);
+    return;
+  }
+  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  applyTheme(prefersDark ? "dark" : "light");
+}
+
+themeToggleBtn.addEventListener("click", () => {
+  const current = document.documentElement.getAttribute("data-theme");
+  const next = current === "dark" ? "light" : "dark";
+  localStorage.setItem(THEME_STORAGE_KEY, next);
+  applyTheme(next);
+});
+
+initTheme();
+
+/* =========================================================
+   CONFIGURAÇÃO DO PDF.JS E ESTADO DA FILA
+   ========================================================= */
+
 if (window.pdfjsLib) {
   window.pdfjsLib.GlobalWorkerOptions.workerSrc =
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -53,7 +96,7 @@ if (window.pdfjsLib) {
 const queuedFiles = [];
 let selectedIndex = -1;
 let pendingToolAction = null;
-let drawerMode = "extract"; // "extract" | "remove"
+let drawerMode = "extract";
 
 let activePdfDoc = null;
 let currentPageNum = 1;
