@@ -1,4 +1,4 @@
-const CACHE_NAME = "pdf-flow-v8-3";
+const CACHE_NAME = "pdf-flow-v8-4";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
