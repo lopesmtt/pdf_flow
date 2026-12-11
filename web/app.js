@@ -29,6 +29,7 @@ const fsDocSubtitleEl = document.getElementById("fsDocSubtitle");
 const fsShareBtn = document.getElementById("fsShareBtn");
 const fsDownloadBtn = document.getElementById("fsDownloadBtn");
 const fsCanvasStageEl = document.getElementById("fsCanvasStage");
+const fsCanvasWrapperEl = fsCanvasStageEl.querySelector(".fs-canvas-wrapper");
 const fsPdfCanvasEl = document.getElementById("fsPdfCanvas");
 const fsPrevPageBtn = document.getElementById("fsPrevPageBtn");
 const fsNextPageBtn = document.getElementById("fsNextPageBtn");
@@ -52,7 +53,7 @@ const viewHistoryEl = document.getElementById("view-history");
 const navBtns = document.querySelectorAll(".nav-btn");
 
 /* =========================================================
-   ALTERNÂNCIA DE TEMA (DARK MODE #0A192F)
+   ALTERNÂNCIA DE TEMA (PADRÃO CLARO NA INSTALAÇÃO)
    ========================================================= */
 
 function applyTheme(theme) {
@@ -96,8 +97,10 @@ let drawerMode = "extract";
 let activePdfDoc = null;
 let currentPageNum = 1;
 let currentRotation = 0;
-const zoomLevels = [1, 1.3, 1.65];
-let zoomStepIndex = 0;
+let currentZoom = 1;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 2.5;
+const zoomPresets = [1, 1.35, 1.75];
 let hasRotationEdit = false;
 
 function formatSizeKb(bytes) {
@@ -137,6 +140,22 @@ function selectFileAt(index) {
   }
   hasRotationEdit = false;
   currentRotation = 0;
+  renderQueue();
+}
+
+function moveQueuedFile(fromIndex, direction) {
+  const toIndex = fromIndex + direction;
+  if (toIndex < 0 || toIndex >= queuedFiles.length) return;
+
+  const [moved] = queuedFiles.splice(fromIndex, 1);
+  queuedFiles.splice(toIndex, 0, moved);
+
+  if (selectedIndex === fromIndex) {
+    selectedIndex = toIndex;
+  } else if (selectedIndex === toIndex) {
+    selectedIndex = fromIndex;
+  }
+
   renderQueue();
 }
 
@@ -202,6 +221,37 @@ function renderQueue() {
     const actionsWrap = document.createElement("div");
     actionsWrap.className = "queue-item-actions";
 
+    if (count >= 2) {
+      const reorderGroup = document.createElement("div");
+      reorderGroup.className = "reorder-group";
+
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "reorder-btn";
+      upBtn.textContent = "↑";
+      upBtn.title = "Mover para cima";
+      upBtn.disabled = index === 0;
+      upBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        moveQueuedFile(index, -1);
+      });
+
+      const downBtn = document.createElement("button");
+      downBtn.type = "button";
+      downBtn.className = "reorder-btn";
+      downBtn.textContent = "↓";
+      downBtn.title = "Mover para baixo";
+      downBtn.disabled = index === count - 1;
+      downBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        moveQueuedFile(index, 1);
+      });
+
+      reorderGroup.appendChild(upBtn);
+      reorderGroup.appendChild(downBtn);
+      actionsWrap.appendChild(reorderGroup);
+    }
+
     const openBtn = document.createElement("button");
     openBtn.type = "button";
     openBtn.className = "open-item-btn";
@@ -248,8 +298,12 @@ function renderQueue() {
 }
 
 /* =========================================================
-   LEITOR EM TELA INTEIRA + MODO IMERSIVO
+   LEITOR EM TELA INTEIRA + GESTOS TOUCH (PINÇA E SWIPE)
    ========================================================= */
+
+function updateZoomLabel(zoomValue = currentZoom) {
+  fsZoomLabelEl.textContent = `Zoom ${Math.round(zoomValue * 100)}%`;
+}
 
 function openPageDrawer(mode) {
   drawerMode = mode;
@@ -310,8 +364,7 @@ async function renderFullscreenPage(pageNum) {
   const stageWidth = Math.max(280, fsCanvasStageEl.clientWidth - 20);
   const baseViewport = page.getViewport({ scale: 1, rotation: currentRotation });
 
-  const zoomFactor = zoomLevels[zoomStepIndex] || 1;
-  const fitScale = (stageWidth / baseViewport.width) * zoomFactor;
+  const fitScale = (stageWidth / baseViewport.width) * currentZoom;
   const outputScale = window.devicePixelRatio || 1;
 
   const viewport = page.getViewport({ scale: fitScale, rotation: currentRotation });
@@ -322,10 +375,17 @@ async function renderFullscreenPage(pageNum) {
   fsPdfCanvasEl.style.width = `${Math.floor(viewport.width)}px`;
   fsPdfCanvasEl.style.height = `${Math.floor(viewport.height)}px`;
 
+  if (fsCanvasWrapperEl) {
+    fsCanvasWrapperEl.style.transition = "";
+    fsCanvasWrapperEl.style.transform = "";
+  }
+
   ctx.setTransform(outputScale, 0, 0, outputScale, 0, 0);
   await page.render({ canvasContext: ctx, viewport }).promise;
 
   currentPageNum = pageNum;
+  fsCanvasStageEl.classList.toggle("zoomed", currentZoom > 1.02);
+  updateZoomLabel(currentZoom);
   fsPageBadgeEl.textContent = `${currentPageNum} / ${activePdfDoc.numPages}`;
   fsDocSubtitleEl.textContent = `Página ${currentPageNum} de ${activePdfDoc.numPages}`;
   fsPrevPageBtn.disabled = currentPageNum <= 1;
@@ -340,10 +400,10 @@ async function openFullscreenReader(file, initialTool = null) {
   }
 
   showFeedback("");
-  zoomStepIndex = 0;
+  currentZoom = 1;
   currentRotation = initialTool === "rotate" ? 90 : 0;
   hasRotationEdit = currentRotation !== 0;
-  fsZoomLabelEl.textContent = "Zoom 100%";
+  updateZoomLabel(1);
   fsReaderEl.classList.remove("immersive");
   fsPageDrawerEl.classList.add("hidden");
 
@@ -380,8 +440,162 @@ function closeFullscreenReader() {
   document.body.classList.remove("no-scroll");
 }
 
-fsCanvasStageEl.addEventListener("click", () => {
-  fsReaderEl.classList.toggle("immersive");
+/* --- Controlador de Gestos Touch (Pinça, Swipe de Página, Toque Duplo e Imersivo) --- */
+
+let isPinching = false;
+let pinchStartDist = 0;
+let pinchStartZoom = 1;
+let pendingZoom = 1;
+
+let touchStartX = 0;
+let touchStartY = 0;
+let touchStartTime = 0;
+let isSwipingPage = false;
+let suppressNextClickUntil = 0;
+
+let lastTapTime = 0;
+let singleTapTimer = null;
+
+function getTouchDistance(t1, t2) {
+  const dx = t2.clientX - t1.clientX;
+  const dy = t2.clientY - t1.clientY;
+  return Math.hypot(dx, dy);
+}
+
+fsCanvasStageEl.addEventListener(
+  "touchstart",
+  (e) => {
+    if (!activePdfDoc) return;
+
+    if (e.touches.length === 2) {
+      isPinching = true;
+      isSwipingPage = false;
+      pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
+      pinchStartZoom = currentZoom;
+      pendingZoom = currentZoom;
+      if (fsCanvasWrapperEl) {
+        fsCanvasWrapperEl.style.transition = "none";
+      }
+      return;
+    }
+
+    if (e.touches.length === 1 && !isPinching) {
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+      touchStartTime = Date.now();
+      isSwipingPage = false;
+    }
+  },
+  { passive: true }
+);
+
+fsCanvasStageEl.addEventListener(
+  "touchmove",
+  (e) => {
+    if (isPinching && e.touches.length === 2 && pinchStartDist > 0) {
+      e.preventDefault();
+      const dist = getTouchDistance(e.touches[0], e.touches[1]);
+      const rawZoom = pinchStartZoom * (dist / pinchStartDist);
+      pendingZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, rawZoom));
+      const previewScale = pendingZoom / currentZoom;
+
+      if (fsCanvasWrapperEl) {
+        fsCanvasWrapperEl.style.transform = `scale(${previewScale.toFixed(3)})`;
+      }
+      updateZoomLabel(pendingZoom);
+      return;
+    }
+
+    if (!isPinching && e.touches.length === 1 && currentZoom <= 1.02) {
+      const dx = e.touches[0].clientX - touchStartX;
+      const dy = e.touches[0].clientY - touchStartY;
+
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+        isSwipingPage = true;
+        e.preventDefault();
+        const dampedX = Math.max(-110, Math.min(110, dx * 0.45));
+        if (fsCanvasWrapperEl) {
+          fsCanvasWrapperEl.style.transition = "none";
+          fsCanvasWrapperEl.style.transform = `translateX(${dampedX}px)`;
+        }
+      }
+    }
+  },
+  { passive: false }
+);
+
+fsCanvasStageEl.addEventListener("touchend", async (e) => {
+  if (isPinching && e.touches.length < 2) {
+    isPinching = false;
+    suppressNextClickUntil = Date.now() + 350;
+    const roundedZoom = Math.round(pendingZoom * 20) / 20;
+    if (Math.abs(roundedZoom - currentZoom) >= 0.05) {
+      currentZoom = roundedZoom;
+      await renderFullscreenPage(currentPageNum);
+    } else if (fsCanvasWrapperEl) {
+      fsCanvasWrapperEl.style.transform = "";
+    }
+    return;
+  }
+
+  if (e.touches.length === 0 && e.changedTouches && e.changedTouches.length > 0 && currentZoom <= 1.02) {
+    const endX = e.changedTouches[0].clientX;
+    const endY = e.changedTouches[0].clientY;
+    const dx = endX - touchStartX;
+    const dy = endY - touchStartY;
+    const elapsed = Date.now() - touchStartTime;
+
+    if (fsCanvasWrapperEl) {
+      fsCanvasWrapperEl.style.transition = "transform 0.18s ease";
+      fsCanvasWrapperEl.style.transform = "translateX(0px)";
+    }
+
+    const isHorizontalSwipe = Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.1 && elapsed < 1200;
+
+    if (isHorizontalSwipe || isSwipingPage) {
+      isSwipingPage = false;
+      suppressNextClickUntil = Date.now() + 350;
+
+      if (dx <= -40 && activePdfDoc && currentPageNum < activePdfDoc.numPages) {
+        await renderFullscreenPage(currentPageNum + 1);
+      } else if (dx >= 40 && currentPageNum > 1) {
+        await renderFullscreenPage(currentPageNum - 1);
+      }
+    }
+  }
+});
+
+fsCanvasStageEl.addEventListener("touchcancel", () => {
+  isPinching = false;
+  isSwipingPage = false;
+  if (fsCanvasWrapperEl) {
+    fsCanvasWrapperEl.style.transition = "transform 0.18s ease";
+    fsCanvasWrapperEl.style.transform = "translateX(0px)";
+  }
+});
+
+// Clique simples alterna modo imersivo; toque duplo alterna zoom 100% <-> 175%
+fsCanvasStageEl.addEventListener("click", async () => {
+  if (isPinching || isSwipingPage || Date.now() < suppressNextClickUntil) return;
+
+  const now = Date.now();
+  const timeSinceLastTap = now - lastTapTime;
+  lastTapTime = now;
+
+  if (timeSinceLastTap > 0 && timeSinceLastTap < 270) {
+    if (singleTapTimer) {
+      clearTimeout(singleTapTimer);
+      singleTapTimer = null;
+    }
+    currentZoom = currentZoom > 1.05 ? 1 : 1.75;
+    await renderFullscreenPage(currentPageNum);
+    return;
+  }
+
+  singleTapTimer = setTimeout(() => {
+    fsReaderEl.classList.toggle("immersive");
+    singleTapTimer = null;
+  }, 275);
 });
 
 fsBackBtn.addEventListener("click", closeFullscreenReader);
@@ -397,9 +611,8 @@ fsNextPageBtn.addEventListener("click", () => {
 });
 
 fsZoomBtn.addEventListener("click", async () => {
-  zoomStepIndex = (zoomStepIndex + 1) % zoomLevels.length;
-  const pct = Math.round(zoomLevels[zoomStepIndex] * 100);
-  fsZoomLabelEl.textContent = `Zoom ${pct}%`;
+  const nextPreset = zoomPresets.find((z) => z > currentZoom + 0.05) || zoomPresets[0];
+  currentZoom = nextPreset;
   await renderFullscreenPage(currentPageNum);
 });
 

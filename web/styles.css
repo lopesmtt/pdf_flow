@@ -638,8 +638,15 @@ body.no-scroll {
   padding: 14px 10px;
   background-color: var(--navy-950);
   cursor: pointer;
+  touch-action: none;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
+
+.fs-stage.zoomed {
+  touch-action: pan-x pan-y;
+}
+
 
 .fs-canvas-wrapper {
   margin: auto;
