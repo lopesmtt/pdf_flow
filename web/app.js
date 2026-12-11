@@ -67,12 +67,7 @@ function applyTheme(theme) {
 
 function initTheme() {
   const saved = localStorage.getItem(THEME_STORAGE_KEY);
-  if (saved === "dark" || saved === "light") {
-    applyTheme(saved);
-    return;
-  }
-  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  applyTheme(prefersDark ? "dark" : "light");
+  applyTheme(saved === "dark" ? "dark" : "light");
 }
 
 themeToggleBtn.addEventListener("click", () => {
